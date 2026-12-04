@@ -1,0 +1,48 @@
+name: Notify Bing after Velo website deployment
+on:
+  workflow_run:
+    workflows: [pages-build-deployment]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify-bing:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Submit the Velo homepage to Bing
+        env:
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
+        run: |
+          if [[ -z "$BING_WEBMASTER_API_KEY" ]]; then
+            echo "::warning::Set BING_WEBMASTER_API_KEY to enable automatic Bing submissions."
+            exit 0
+          fi
+
+          node --input-type=module <<'JS'
+          const homepage = 'https://www.velokinetixsystems.com/';
+          const endpoint = new URL('https://ssl.bing.com/webmaster/api.svc/json/SubmitUrl');
+          endpoint.searchParams.set('apikey', process.env.BING_WEBMASTER_API_KEY);
+
+          try {
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              redirect: 'error',
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+              body: JSON.stringify({ siteUrl: 'https://velokinetixsystems.com/', url: homepage }),
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) {
+              console.error(`Bing submission failed with HTTP ${response.status}.`);
+              process.exitCode = 1;
+            } else {
+              console.log(`Bing accepted the submission for ${homepage}`);
+            }
+          } catch {
+            console.error('The Bing submission request could not be completed.');
+            process.exitCode = 1;
+          }
+          JS
